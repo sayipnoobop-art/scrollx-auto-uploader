@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
 import tempfile
@@ -61,13 +62,14 @@ def _make_row(
     status: str,
     yt_status: str = "Pending",
     fb_status: str = "Pending",
+    schedule_iso: str = "2026-12-30T20:30:00+05:30",
 ) -> list[str]:
     return [
         video_id,
         f"Topic {video_id}",
         "2026-12-30",
         "20:30",
-        "2026-12-30T20:30:00+05:30",
+        schedule_iso,
         drive_file,
         f"https://drive.google.com/file/d/id_{video_id}/view",
         title,
@@ -140,6 +142,96 @@ class SheetAndDriveTests(unittest.TestCase):
         self.assertIsNone(
             auto_upload.find_first_ready_row(mock_sheets, "sheet123", "Schedule")
         )
+
+    def test_respect_schedule_skips_future_rows_and_picks_due_row(self) -> None:
+        mock_sheets = MagicMock()
+        ist = timezone(timedelta(hours=5, minutes=30))
+        now_ist = datetime(2027, 1, 1, 13, 30, tzinfo=ist)  # 1:30 PM IST
+        rows = [
+            SAMPLE_HEADERS,
+            _make_row(
+                "20",
+                "20_ep04.mp4",
+                "Ep 04",
+                "Ready",
+                schedule_iso="2027-01-01T17:30:00+05:30",  # 5:30 PM IST (future!)
+            ),
+            _make_row(
+                "19",
+                "19_ep03.mp4",
+                "Ep 03",
+                "Ready",
+                schedule_iso="2027-01-01T06:00:00+05:30",  # 6:00 AM IST (overdue -> due!)
+            ),
+        ]
+        mock_sheets.spreadsheets().values().get().execute.return_value = {"values": rows}
+
+        result = auto_upload.find_first_ready_row(
+            mock_sheets,
+            "sheet123",
+            "Schedule",
+            respect_schedule=True,
+            now=now_ist,
+            grace_minutes=45,
+        )
+        self.assertIsNotNone(result)
+        row_num, _, row_dict = result
+        self.assertEqual(row_num, 3)
+        self.assertEqual(row_dict["Video_ID"], "19")
+
+    def test_respect_schedule_returns_none_when_all_ready_rows_are_future(self) -> None:
+        mock_sheets = MagicMock()
+        ist = timezone(timedelta(hours=5, minutes=30))
+        now_ist = datetime(2027, 1, 1, 13, 30, tzinfo=ist)  # 1:30 PM IST
+        rows = [
+            SAMPLE_HEADERS,
+            _make_row(
+                "20",
+                "20_ep04.mp4",
+                "Ep 04",
+                "Ready",
+                schedule_iso="2027-01-01T17:30:00+05:30",  # 5:30 PM IST
+            ),
+        ]
+        mock_sheets.spreadsheets().values().get().execute.return_value = {"values": rows}
+
+        self.assertIsNone(
+            auto_upload.find_first_ready_row(
+                mock_sheets,
+                "sheet123",
+                "Schedule",
+                respect_schedule=True,
+                now=now_ist,
+                grace_minutes=45,
+            )
+        )
+
+    def test_respect_schedule_allows_within_grace_window(self) -> None:
+        mock_sheets = MagicMock()
+        ist = timezone(timedelta(hours=5, minutes=30))
+        now_ist = datetime(2027, 1, 1, 5, 50, tzinfo=ist)  # 5:50 AM IST (10m before 6:00)
+        rows = [
+            SAMPLE_HEADERS,
+            _make_row(
+                "20",
+                "20_ep04.mp4",
+                "Ep 04",
+                "Ready",
+                schedule_iso="2027-01-01T06:00:00+05:30",
+            ),
+        ]
+        mock_sheets.spreadsheets().values().get().execute.return_value = {"values": rows}
+
+        result = auto_upload.find_first_ready_row(
+            mock_sheets,
+            "sheet123",
+            "Schedule",
+            respect_schedule=True,
+            now=now_ist,
+            grace_minutes=45,
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result[2]["Video_ID"], "20")
 
     def test_find_drive_file_raises_when_missing(self) -> None:
         mock_drive = MagicMock()

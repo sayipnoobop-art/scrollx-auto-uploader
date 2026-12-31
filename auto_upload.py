@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import io
 import os
 from pathlib import Path
@@ -21,6 +22,8 @@ DEFAULT_SPREADSHEET_ID = "1IGxU7o4IaRGvYF1LbRRHMmw8jwJOuaIKM6HyHIX9ogM"
 DEFAULT_SHEET_NAME = "Schedule"
 DEFAULT_DRIVE_FOLDER_ID = "1RsbZSMVUSngPpcBerXQZiYnBud6yG-IT"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
+DEFAULT_SCHEDULE_GRACE_MINUTES = 45
 
 CHUNK_SIZE_BYTES = 8 * 1024 * 1024  # 8 MB (must be a multiple of 256 KB for Google resumable uploads)
 MAX_RETRIES = 4
@@ -59,6 +62,8 @@ class UploadConfig:
     fb_page_access_token: str = ""
     fb_graph_api_version: str = "v21.0"
     fb_fail_workflow: bool = False
+    respect_schedule_iso: bool = False
+    schedule_grace_minutes: int = DEFAULT_SCHEDULE_GRACE_MINUTES
     dry_run: bool = False
 
 
@@ -121,6 +126,10 @@ def load_config() -> UploadConfig:
         fb_page_access_token=os.getenv("FB_PAGE_ACCESS_TOKEN", "").strip(),
         fb_graph_api_version=_env_or_default("FB_GRAPH_API_VERSION", "v21.0"),
         fb_fail_workflow=_parse_bool(os.getenv("FB_FAIL_WORKFLOW", "false")),
+        respect_schedule_iso=_parse_bool(os.getenv("RESPECT_SCHEDULE_ISO", "false")),
+        schedule_grace_minutes=int(
+            _env_or_default("SCHEDULE_GRACE_MINUTES", str(DEFAULT_SCHEDULE_GRACE_MINUTES))
+        ),
         dry_run=_parse_bool(os.getenv("DRY_RUN", "false")),
     )
 
@@ -205,10 +214,46 @@ def _quote_sheet_name(sheet_name: str) -> str:
     return f"'{escaped}'"
 
 
+def parse_schedule_iso(raw_value: str) -> datetime | None:
+    """Parse Schedule_ISO string into a timezone-aware datetime (defaulting naive values to IST)."""
+    text = raw_value.strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    dt = datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=IST_TZ)
+    return dt
+
+
+def is_row_due(
+    row_dict: dict[str, str],
+    now: datetime,
+    grace_minutes: int = DEFAULT_SCHEDULE_GRACE_MINUTES,
+) -> tuple[bool, datetime | None]:
+    """Return (is_due, parsed_schedule_dt) for a Schedule row."""
+    raw_iso = row_dict.get("Schedule_ISO", "").strip()
+    if not raw_iso:
+        return True, None
+    try:
+        scheduled_dt = parse_schedule_iso(raw_iso)
+    except ValueError:
+        print(f"Warning: invalid Schedule_ISO={raw_iso!r}; treating row as due.")
+        return True, None
+    assert scheduled_dt is not None
+    return scheduled_dt <= (now + timedelta(minutes=grace_minutes)), scheduled_dt
+
+
 def find_first_ready_row(
-    sheets_service: Any, spreadsheet_id: str, sheet_name: str
+    sheets_service: Any,
+    spreadsheet_id: str,
+    sheet_name: str,
+    respect_schedule: bool = False,
+    now: datetime | None = None,
+    grace_minutes: int = DEFAULT_SCHEDULE_GRACE_MINUTES,
 ) -> tuple[int, dict[str, int], dict[str, str]] | None:
-    """Return (1-based row_number, header_index, row_dict) for the first row with Status == Ready."""
+    """Return (1-based row_number, header_index, row_dict) for the first uploadable Ready row."""
     response = (
         sheets_service.spreadsheets()
         .values()
@@ -228,6 +273,9 @@ def find_first_ready_row(
             f"Sheet tab {sheet_name!r} is missing required column(s): {', '.join(missing_headers)}"
         )
 
+    current_now = now or datetime.now(IST_TZ)
+    earliest_future: datetime | None = None
+
     for row_number, raw_row in enumerate(values[1:], start=2):
         if not any(str(cell).strip() for cell in raw_row):
             continue
@@ -235,8 +283,24 @@ def find_first_ready_row(
             header: str(raw_row[idx]).strip() if idx < len(raw_row) else ""
             for header, idx in header_index.items()
         }
-        if row_dict.get("Status", "").lower() == "ready":
+        if row_dict.get("Status", "").lower() != "ready":
+            continue
+        if not respect_schedule:
             return row_number, header_index, row_dict
+
+        due, scheduled_dt = is_row_due(row_dict, current_now, grace_minutes)
+        if due:
+            return row_number, header_index, row_dict
+        if scheduled_dt is not None and (
+            earliest_future is None or scheduled_dt < earliest_future
+        ):
+            earliest_future = scheduled_dt
+
+    if respect_schedule and earliest_future is not None:
+        print(
+            "Ready row(s) exist, but none are due yet "
+            f"(earliest Schedule_ISO: {earliest_future.isoformat()})."
+        )
 
     return None
 
@@ -534,9 +598,15 @@ def run_pipeline(config: UploadConfig | None = None) -> int:
     creds = build_google_credentials(cfg)
     sheets_service, drive_service, youtube_service = build_google_services(creds)
 
-    ready = find_first_ready_row(sheets_service, cfg.spreadsheet_id, cfg.sheet_name)
+    ready = find_first_ready_row(
+        sheets_service,
+        cfg.spreadsheet_id,
+        cfg.sheet_name,
+        respect_schedule=cfg.respect_schedule_iso,
+        grace_minutes=cfg.schedule_grace_minutes,
+    )
     if ready is None:
-        print("No rows with Status = Ready found. Nothing to upload.")
+        print("No uploadable Ready rows found. Nothing to upload.")
         return 0
 
     row_number, header_index, row = ready

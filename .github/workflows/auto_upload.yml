@@ -2,8 +2,10 @@ name: Scrollx Auto Video Uploader
 
 on:
   schedule:
-    # 1:30 PM IST (08:00 UTC) and 8:30 PM IST (15:00 UTC) daily
+    # 6:00 AM IST (00:30 UTC), 1:30 PM IST (08:00 UTC), 5:30 PM IST (12:00 UTC), 8:30 PM IST (15:00 UTC)
+    - cron: "30 0 * * *"
     - cron: "0 8 * * *"
+    - cron: "0 12 * * *"
     - cron: "0 15 * * *"
   workflow_dispatch:
     inputs:
@@ -24,6 +26,14 @@ on:
           - "public"
           - "unlisted"
           - "private"
+      respect_schedule:
+        description: "Only upload if Schedule_ISO is due (true/false)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 permissions:
   contents: read
@@ -66,5 +76,6 @@ jobs:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
           FB_FAIL_WORKFLOW: ${{ secrets.FB_FAIL_WORKFLOW }}
+          RESPECT_SCHEDULE_ISO: ${{ inputs.respect_schedule || (github.event_name == 'schedule' && 'true' || 'false') }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: python auto_upload.py
