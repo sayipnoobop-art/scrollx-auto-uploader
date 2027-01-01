@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import auto_upload  # noqa: E402
+import get_fb_page_token  # noqa: E402
 
 
 SAMPLE_HEADERS = [
@@ -479,6 +480,29 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(insert_kwargs["body"]["snippet"]["tags"], ["kerala", "scrollx"])
         self.assertEqual(insert_kwargs["body"]["status"]["privacyStatus"], "public")
         self.assertFalse(insert_kwargs["body"]["status"]["selfDeclaredMadeForKids"])
+
+    def test_get_fb_page_token_exchange_and_expiry(self) -> None:
+        with patch("get_fb_page_token.requests.get") as mock_get:
+            mock_get.side_effect = [
+                MagicMock(ok=True, json=lambda: {"access_token": "long_user_tok"}),
+                MagicMock(
+                    ok=True,
+                    json=lambda: {
+                        "data": [{"id": "page_123", "name": "Scrollx", "access_token": "page_tok"}]
+                    },
+                ),
+                MagicMock(ok=True, json=lambda: {"data": {"expires_at": 0}}),
+            ]
+            long_tok = get_fb_page_token.exchange_for_long_lived_user_token(
+                "app1", "sec1", "short_tok"
+            )
+            pages = get_fb_page_token.fetch_page_tokens(long_tok)
+            expiry = get_fb_page_token.describe_token_expiry(
+                "app1", "sec1", pages[0]["access_token"]
+            )
+        self.assertEqual(long_tok, "long_user_tok")
+        self.assertEqual(pages[0]["id"], "page_123")
+        self.assertEqual(expiry, "Never")
 
 
 if __name__ == "__main__":

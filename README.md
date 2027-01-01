@@ -11,7 +11,8 @@ Google Sheets (`Scrollx_10_Videos_Schedule` -> `Schedule` tab) ലെ `Status = 
 ## Files
 - `auto_upload.py` — പ്രധാന ഓട്ടോ-അപ്‌ലോഡ് സ്ക്രിപ്റ്റ്.
 - `get_refresh_token.py` — Google Cloud Console-ൽ നിന്ന് `GOOGLE_REFRESH_TOKEN` ഒറ്റത്തവണ എടുക്കാനുള്ള ഹെൽപ്പർ.
-- `.github/workflows/auto_upload.yml` — ദിവസേന 2 തവണ റൺ ആകുന്ന GitHub Actions workflow.
+- `get_fb_page_token.py` — Meta Graph API വഴി expire ആകാത്ത `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN` എന്നിവ എടുക്കാനുള്ള ഹെൽപ്പർ.
+- `.github/workflows/auto_upload.yml` — ദിവസേന റൺ ആകുന്ന GitHub Actions workflow.
 - `requirements.txt` — Python പാക്കേജുകൾ.
 - `.env.example` — ലോക്കൽ ടെസ്റ്റിംഗിനുള്ള എൻവയോൺമെന്റ് വേരിയബിളുകൾ.
 - `tests/test_auto_upload.py` — യൂണിറ്റ് ടെസ്റ്റുകൾ.
