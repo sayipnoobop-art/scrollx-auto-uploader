@@ -2,10 +2,8 @@ name: Scrollx Auto Video Uploader
 
 on:
   schedule:
-    # 6:00 AM IST (00:30 UTC), 1:30 PM IST (08:00 UTC), 5:30 PM IST (12:00 UTC), 8:30 PM IST (15:00 UTC)
-    - cron: "30 0 * * *"
+    # 1:30 PM IST (08:00 UTC) and 8:30 PM IST (15:00 UTC) daily
     - cron: "0 8 * * *"
-    - cron: "0 12 * * *"
     - cron: "0 15 * * *"
   workflow_dispatch:
     inputs:

@@ -4,7 +4,7 @@ Google Sheets (`Scrollx_10_Videos_Schedule` -> `Schedule` tab) ലെ `Status = 
 
 ## Features
 - **100% Free**: GitHub Actions (`ubuntu-latest`) + Google Drive/Sheets/YouTube Data API free tier.
-- **Auto Schedule**: ദിവസവും **6:00 AM IST (`30 0 * * *` UTC)**, **1:30 PM IST (`0 8 * * *` UTC)**, **5:30 PM IST (`0 12 * * *` UTC)**, **8:30 PM IST (`0 15 * * *` UTC)** എന്നീ സമയങ്ങളിൽ തനിയെ റൺ ആകും (`Schedule_ISO` സമയം ആകുമ്പോൾ മാത്രം അപ്‌ലോഡ് ചെയ്യും).
+- **Auto Schedule**: ദിവസവും **1:30 PM IST (`0 8 * * *` UTC)**, **8:30 PM IST (`0 15 * * *` UTC)** എന്നീ സമയങ്ങളിൽ തനിയെ റൺ ആകും (`Schedule_ISO` സമയം ആകുമ്പോൾ മാത്രം അപ്‌ലോഡ് ചെയ്യും).
 - **Safe Manual Test (`DRY_RUN`)**: GitHub Actions-ൽ `Run workflow` -> `dry_run: true` ഉപയോഗിച്ച് അപ്‌ലോഡ് ചെയ്യാതെ ടെസ്റ്റ് ചെയ്യാം.
 - **Optional Facebook Page Graph API**: `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN` എന്നിവ GitHub Secrets-ൽ ചേർത്താൽ Facebook Page-ലേക്കും ഒപ്പം വീഡിയോ അപ്‌ലോഡ് ആകും.
 
